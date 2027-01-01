@@ -1,0 +1,84 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>Домашнее кино</title>
+<style>
+body{background:#101929;color:#faf7ed;font:26px/1.4 Arial,sans-serif;margin:4% 7%}
+h1{font-size:44px;margin:0 0 20px}h2{font-size:30px;color:#8ce4ce}p,small{color:#b4c6dc;font-size:21px}
+input,button,a{display:inline-block;font:inherit;background:#283c56;color:white;border:2px solid #536984;border-radius:10px;padding:13px 20px;margin:6px 10px 6px 0;text-decoration:none}
+input{width:53%;background:white;color:#101929}button,.row a:first-child{background:#8ce4ce;color:#101929}
+:focus{outline:5px solid #ffca60;outline-offset:2px}.row{padding:16px 0;border-top:1px solid #38506b;color:#b4c6dc;font-size:22px}.row strong{font-size:28px;color:white}.row a{font-size:25px}small{display:block;margin-top:36px}
+</style>
+<h1>Домашнее кино</h1>
+<form action="./" method="get"><input name="q" value="" maxlength="100" placeholder="Название или номер Кинопоиска"><button>Найти</button><a href="./">Домой</a></form>
+<p>Выберите поле и нажмите ОК для ввода. После поиска выберите «Сериал» или «Фильм».</p>
+<div id="found"></div>
+<div id="history"></div>
+<small>Поиск по Wikidata · Плеер на стороннем сайте kinokino.win · Для возврата нажмите «Назад»</small>
+<script>
+var links=document.getElementsByTagName('a'),box=document.getElementById('history'),list=[],i;
+try{list=JSON.parse(localStorage.getItem('recent')||'[]')}catch(e){}
+function remember(){
+var next=[[this.href,this.getAttribute('data-name'),this.innerText||this.textContent]];
+for(var k=0;k<list.length&&next.length<8;k++)if(list[k][0]!=this.href)next.push(list[k]);
+try{localStorage.setItem('recent',JSON.stringify(next))}catch(e){}
+}
+if(list.length)box.innerHTML='<h2>Недавно открывали</h2>';
+for(i=0;i<list.length;i++){
+var a=document.createElement('a');if(!/^https:\/\/kinokino\.win\/(film|series)\/\d+\/$/.test(list[i][0]))continue;
+a.href=list[i][0];a.appendChild(document.createTextNode(list[i][1]+' · '+list[i][2]));box.appendChild(a)}
+for(i=0;i<links.length;i++)if(links[i].className=='play')links[i].onclick=remember;
+function focusList(){
+var controls=document.querySelectorAll('input,button,a');
+if(links.length>1)links[1].focus();else controls[0].focus();
+document.onkeydown=function(e){
+e=e||window.event;var code=e.keyCode;if(code<37||code>40)return;
+var active=document.activeElement;if(active==controls[0]&&code!=40)return;
+for(var j=0;j<controls.length;j++)if(controls[j]==active)break;
+if(j==controls.length)j=0;else j+=(code==37||code==38)?-1:1;
+if(j>=0&&j<controls.length){controls[j].focus();return false}
+};
+}
+var field=document.getElementsByTagName('input')[0],found=document.getElementById('found'),serial=0;
+function label(el,t){el.appendChild(document.createTextNode(t))}
+function row(n,title,desc){
+if(!/^\d{1,10}$/.test(n))return;
+var r=document.createElement('div'),b=document.createElement('strong'),buttons=document.createElement('div');
+r.className='row';label(b,title);r.appendChild(b);label(r,' '+desc);
+function add(type){
+var btn=document.createElement('a');btn.className='play';btn.setAttribute('data-name',title);
+btn.href='https://kinokino.win/'+(type?'series':'film')+'/'+n+'/';btn.rel='noreferrer';
+label(btn,type?'Сериал ▶':'Фильм ▶');btn.onclick=remember;buttons.appendChild(btn)
+}
+var series=/сериал|ситком|телешоу|series/i.test(desc);add(series);add(!series);
+r.appendChild(buttons);found.appendChild(r)
+}
+function request(params,cb){
+var x=new XMLHttpRequest(),s=serial;
+function fail(){if(serial==s)found.innerHTML='Поиск недоступен. Повторите через минуту или введите номер Кинопоиска.'}
+x.open('GET','https://www.wikidata.org/w/api.php?origin=*&format=json&'+params,true);
+x.timeout=18000;x.ontimeout=x.onerror=fail;
+x.onload=function(){if(serial!=s)return;try{if(x.status!=200)throw Error();cb(JSON.parse(x.responseText))}catch(e){fail()}};
+x.send()
+}
+function run(){
+var q=field.value.replace(/^\s+|\s+$/g,'');serial++;found.innerHTML='';
+if(!q)return false;
+if(/^\d{1,10}$/.test(q)){row(q,'№ '+q,'');focusList();return false}
+found.innerHTML='Ищем…';
+request('action=wbsearchentities&language=ru&uselang=ru&limit=10&search='+encodeURIComponent(q),function(d){
+var items=d.search,ids=[],j;
+for(j=0;j<items.length;j++)ids.push(items[j].id);
+if(!ids.length){found.innerHTML='Нет совпадений. Попробуйте другое название.';return}
+request('action=wbgetentities&props=claims&ids='+ids.join('%7C'),function(data){
+found.innerHTML='';
+for(var k=0;k<items.length;k++){
+var it=items[k],entity=data.entities[it.id],arr=entity&&entity.claims&&entity.claims.P2603;
+if(arr&&arr[0]&&arr[0].mainsnak.datavalue)row(arr[0].mainsnak.datavalue.value,it.label||q,it.description||'')
+}
+if(!found.firstChild)found.innerHTML='Нет совпадений. Введите название точнее или номер Кинопоиска.';
+else focusList()
+})
+});return false
+}
+document.forms[0].onsubmit=function(){try{run()}catch(e){found.innerHTML='Ошибка поиска'}return false};
+window.onpageshow=function(e){if(e.persisted)location.reload()};
+focusList();
+</script></html>
